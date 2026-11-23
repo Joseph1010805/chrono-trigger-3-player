@@ -234,6 +234,10 @@ draw_tags:
 .slot:
 	TXA
 	STA.l !TSL
+	CMP.l $7E0412          ; the highlighted slot is re-uploaded by the game;
+	BNE .nothl             ; a tag in its top row makes that upload squash the
+	JMP .ready             ; MP line - so keep it vanilla "LV n" (restore it)
+.nothl:
 	LDA.l $7E2980,x         ; nobody in that slot
 	BPL +
 	JMP .next

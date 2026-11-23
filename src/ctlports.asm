@@ -341,7 +341,79 @@ sel_edges:
 	STA.l !XNEW
 	PLA
 	STA.l !PTPREV
+	JSR dedup_sel          ; one physical pad seen on two ports claims only once
 	LDA.l !XNEW
+	RTS
+
+; A pad the Odin / RetroArch maps onto two ports sends identical input on both,
+; so a single Select press would register as two claims - grabbing two
+; characters.  Clear, in !XNEW, any Select-edge bit for a port whose full
+; buttons equal a lower-numbered Select port's: that port is the same device.
+; (!RCS / !TQ are free here - claims_update / draw_tags run later; port_raw
+; keeps X.)
+dedup_sel:
+	PHP
+	REP #$30
+	PHX
+	PHY
+	LDA.l !XNEW
+	AND.w #$001F
+	STA.l !XNEW
+	LDA.w #$0001
+	STA.l !RCS             ; j = 1 (port 0 is never a duplicate of a lower port)
+.j:
+	LDA.l !RCS
+	CMP.w #$0005
+	BCS .done
+	JSR dd_bit             ; A = 1<<j
+	AND.l !XNEW
+	BEQ .jn                ; port j didn't newly press Select
+	LDA.l !RCS
+	TAX
+	JSR port_raw           ; A = port j's full buttons
+	STA.l !TQ
+	LDX.w #$0000           ; i = 0
+.i:
+	TXA
+	CMP.l !RCS
+	BCS .jn                ; reached j with no duplicate found
+	JSR dd_bit             ; A = 1<<i  (A = i on entry; X kept = i)
+	AND.l !XNEW
+	BEQ .in                ; port i didn't press Select
+	JSR port_raw           ; A = port i's full buttons (X = i)
+	CMP.l !TQ
+	BNE .in                ; a different device
+	LDA.l !RCS             ; same device: drop port j's claim this frame
+	JSR dd_bit
+	EOR.w #$FFFF
+	AND.l !XNEW
+	STA.l !XNEW
+	BRA .jn
+.in:
+	INX
+	BRA .i
+.jn:
+	LDA.l !RCS
+	INC
+	STA.l !RCS
+	BRA .j
+.done:
+	PLY
+	PLX
+	PLP
+	RTS
+
+; A(16) = index 0-4 -> A = 1<<index.  X preserved.
+dd_bit:
+	PHX
+	TAX
+	LDA.w #$0001
+	CPX.w #$0000
+	BEQ +
+-	ASL
+	DEX
+	BNE -
++	PLX
 	RTS
 
 ; battle_input, every frame after the auto-read.  While the battle is
@@ -406,6 +478,61 @@ ctl_battle_l:
 	PLA
 	PLP
 	RTL
+
+; TOP-LOCK.  The battle menu window is drawn by per-scanline HDMA on $2107
+; (DMA0, table at 7E:C867): for the window's run of lines BG1's tilemap base
+; is switched to the window (indirect ptr $BE9B) instead of the field ($BC85).
+; The game puts that run at the top or bottom of the screen; we pull it to the
+; FRONT (the top) every battle frame.  Pure reorder - every byte is kept - and
+; it only fires when the window entry is actually in the table, so a table that
+; doesn't match is left exactly as the game built it.  (enter A/X any size)
+toplock:
+	PHP
+	SEP #$20
+	REP #$10
+	LDX.w #$0000
+.scan:
+	LDA.l $7EC867,x         ; count byte (00 = end of the HDMA table)
+	BEQ .done
+	LDA.l $7EC868,x         ; indirect pointer, low
+	CMP #$9B
+	BNE .next
+	LDA.l $7EC869,x         ; ... high: $BE9B = the window's run
+	CMP #$BE
+	BNE .next
+	CPX.w #$0000            ; already first = already at the top
+	BEQ .done
+	BRA .move
+.next:
+	INX
+	INX
+	INX
+	CPX.w #$0030            ; 16 entries scanned: a table we don't know is left alone
+	BCC .scan
+.done:
+	PLP
+	RTS
+.move:
+	LDA.l $7EC869,x         ; keep the window entry (3 bytes)
+	PHA
+	LDA.l $7EC868,x
+	PHA
+	LDA.l $7EC867,x
+	PHA
+	DEX                     ; slide every earlier entry up by 3 bytes
+.shift:
+	LDA.l $7EC867,x
+	STA.l $7EC86A,x         ; table[X+3]
+	DEX
+	BPL .shift
+	PLA                     ; window entry -> the front
+	STA.l $7EC867
+	PLA
+	STA.l $7EC868
+	PLA
+	STA.l $7EC869
+	PLP
+	RTS
 
 ; paused: the picker.  Any controller's left / right (new presses of
 ; them all combined, like the X menu) moves it to the next character.

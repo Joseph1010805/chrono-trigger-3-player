@@ -257,6 +257,17 @@ org $CFE390
 	JSL frame_src
 	NOP #14
 
+; --- X-menu status-panel squash: REVERTED (Nov 22) ---------------------
+; Attempted fix (flatten the shared vscroll template at $FF:B80B to a flat -1)
+; removed the static status-panel squash but BROKE the character-list scroll:
+; the same template $FF:B808 is cycled through during CT's native menu
+; smooth-scroll, and the inserted HDMA terminator ($00) truncated the table
+; mid-scroll -> game-breaking glitch when scrolling up/down in the menu.
+; The template is SHARED by scroll animation, so it must not be edited.
+; Any real fix must target only the status-panel REST state (e.g. hook the
+; copy at C2:F373 to substitute a flat live table at 7E9100 only in that
+; state), never the ROM template. Left unfixed for now (cosmetic).
+
 ; ---------------------------------------------------------------------
 org !CB|$C800
 ; =====================================================================
