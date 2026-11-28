@@ -445,7 +445,7 @@ propose:
 	LDA.l !PMASK,x
 	STA.l !CM
 	LDA.l !S
-	JSR owner
+	JSR bowner
 	STA.l !CZ               ; the proposer's player
 	LDX #$0000
 -	LDA.l !CM
@@ -453,7 +453,7 @@ propose:
 	BEQ +
 	TXA
 	PHX
-	JSR owner
+	JSR bowner
 	PLX
 	CMP.l !CZ
 	BNE +
@@ -548,7 +548,7 @@ join_prop:
 	BEQ +
 	TXA
 	PHX
-	JSR owner
+	JSR bowner
 	PLX
 	CMP.l !P
 	BNE +

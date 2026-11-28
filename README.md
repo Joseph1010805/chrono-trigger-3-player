@@ -15,8 +15,11 @@ Works with the original **Chrono Trigger (USA)** and with **Chrono Trigger Plus*
 
 **Contents:** [Downloads](#downloads) · [Installing](#installing) ·
 [Cutscenes (FMV)](#cutscenes-fmv) · [How to play](#how-to-play) ·
-[Menus and buttons](#menus-and-buttons) · [FAQ](#faq) · [Building](#building-from-source) ·
+[Menus and buttons](#menus-and-buttons) · [FAQ](#faq) ·
+[Planned & known issues](#planned-and-known-issues) · [Building](#building-from-source) ·
 [Credits](#credits)
+
+Recent changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -73,16 +76,22 @@ add music or cutscenes, their files have to match this name.
 
 ### 3. Set up your emulator
 
-You need an emulator with MSU-1 support. This has been tested in:
+You need an emulator with MSU-1 support. Any of these work:
 
-- **RetroArch** with the **Snes9x** core (Windows and Android handhelds)
-- **Mesen 2**
+- **bsnes / ares** — the most accurate, and what this mod is developed and
+  tested against. Best choice for multiplayer.
+- **RetroArch** with the **Snes9x** or **bsnes** core (Windows and Android handhelds).
+- **Mesen 2** — fine for single player and the cutscenes, but its SNES multitap
+  is harder to enable; for three players, prefer one of the above.
 
-For three players you need a **multitap** in port 2:
+For three players you need a **multitap** in port 2 — player 1 in port 1,
+players 2 and 3 on the multitap:
 
+- **bsnes / ares:** set **Port 2** to **Multitap**, then bind each controller.
 - **RetroArch:** *Quick Menu → Controls → Port 2 Controls → Device Type →
-  Multitap*. Players 2 to 5 now come in through port 2.
-- **Mesen 2:** *Settings → Input → Player 2 → Multitap*.
+  Multitap*, then map the controllers.
+- **Mesen 2:** *Settings → Input*, set **Port 2** to **Multitap** (if your build
+  doesn't expose it, use bsnes or RetroArch instead).
 
 > [!TIP]
 > RetroArch uses **Select** as its hotkey button by default, and Select + Start
@@ -166,18 +175,20 @@ gallery.
 
 ## How to play
 
-Plug in up to five controllers. **A controller joins the first time you press
+Plug in up to three controllers. **A controller joins the first time you press
 a button on it.** If you play alone, the game is unchanged.
 
-The first three players each get a party member: player 1 has the party leader, and
-players 2 and 3 have the 2nd and 3rd members. Players 4 and 5 can take over any
-character from the pause menu or the X menu (see below), which is handy for
-swapping who plays without passing controllers around.
+Each player gets a party member: player 1 has the party leader, and players 2
+and 3 have the 2nd and 3rd members. The game has three characters, so it's a
+three-player game — there is no "player 4" or "player 5". If an extra controller
+joins, or one reconnects on a different port, it **takes over an existing
+player's character** (still shown as P1–P3) rather than adding a new player,
+which is handy for swapping who plays without passing controllers around.
 
 ### In battle
 
 - Everyone picks commands at the same time. Each character has their own
-  command box with HP, MP and the time gauge.
+  command box with HP (green), MP (white) and the time gauge.
 - Tech and Item lists are separate per player, so nobody scrolls through
   someone else's list. **Hold X** on a tech or item to read its description.
 - Target cursors are colour-coded: **white** for player 1, **light blue** for player 2,
@@ -199,7 +210,7 @@ swapping who plays without passing controllers around.
 ### Pause menu: swapping controllers in battle
 
 Press **Start** on any controller to pause. The pause screen shows each
-character and which controller plays them (P1 to P5).
+character and which controller plays them (P1 to P3).
 
 | Button | What it does |
 |---|---|
@@ -251,6 +262,17 @@ emulator supports MSU-1. In RetroArch, use the Snes9x core.
 **Can I use my existing save?**
 Yes. Saves from the original game load fine. Copy your `.srm` file and rename it
 to match the patched ROM.
+
+## Planned and known issues
+
+On the list for a future update:
+
+- **Fair mini-games for everyone.** The Millennial Fair mini-games still take a
+  single controller; the plan is to let any player join in.
+- **Slowdown in busy areas** when there's a lot happening on screen at once.
+- **A battle status line can briefly "squash"** on a panel redraw.
+- **An X-menu player tag can overlap a character's equip popup** — a small
+  cosmetic overlap deep in the equip sub-menu.
 
 ## Building from source
 

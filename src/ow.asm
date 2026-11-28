@@ -1179,19 +1179,41 @@ seat_raw_mv:
 	PHA
 	SEP #$20
 	PHX
+	; A seat whose pad ALSO drives a LOWER seat is a non-active bonus, and
+	; always follows the leader (glued) no matter what SST says - so one pad
+	; can never double-drive two characters onto the same tile ("walking
+	; inside" the leader).  Computed fresh here from ROLE, which stays correct
+	; even when SST has not been re-synced since the last party change.
+	LDA.l !PSEAT
+	BEQ .status             ; seat 0 (the leader) is never a bonus
+	%tax8()                 ; X = this seat
+	LDA.l !ROLE,x           ; A = my pad
+	CMP.l !ROLE             ; same pad as seat 0?
+	BEQ .follow
+	LDA.l !PSEAT
+	CMP #$02
+	BNE .status             ; seat 1: only seat 0 to check
+	LDA.l !ROLE+2           ; seat 2: also check seat 1
+	CMP.l !ROLE+1
+	BEQ .follow
+.status:
 	LDA.l !PSEAT
 	%tax8()
-	LDA.l !ROLE,x
-	%tax8()
-	LDA.l !PST,x
+	LDA.l !SST,x            ; the character's own status (per seat)
 	PLX
 	CMP #$01
 	REP #$20
-	BNE +
+	BCC +                   ; Ready -> the pad's own input
 	PLA
-	LDA.w #$2000
+	LDA.w #$2000            ; Follow / Idle -> glued to the leader
 	RTS
 +	PLA
+	RTS
+.follow:
+	PLX
+	REP #$20
+	PLA
+	LDA.w #$2000            ; non-active bonus -> glued to the leader
 	RTS
 
 
@@ -1392,13 +1414,11 @@ pad_hold:
 +	PLP
 	RTS
 
-; A(8) = seat -> A(8) = the Follow / Idle state of its pad (X kept)
+; A(8) = seat -> A(8) = the Follow / Idle state of that character (X kept)
 pst_seat:
 	PHX
 	%tax8()
-	LDA.l !ROLE,x
-	%tax8()
-	LDA.l !PST,x
+	LDA.l !SST,x            ; per-seat status
 	PLX
 	RTS
 
@@ -1429,7 +1449,7 @@ combo_pads:
 	AND.l !CMASK
 	BEQ .n
 	LDA.l !CMASK+1
-	JSR owner
+	JSR bowner
 	ASL
 	%tax8()
 	REP #$20

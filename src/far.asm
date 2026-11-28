@@ -73,6 +73,7 @@ menu_init:
 	LDA #$01
 	STA.l !MENUON
 	LDA #$00
+	STA.l $7F1EE8           ; FONTLD: sprite font not loaded this menu yet
 	STA.l !TAGF
 	STA.l !TAGF+1
 	STA.l !TAGF+2
@@ -119,7 +120,7 @@ menu_modes:
 	BNE .pad
 	JSL ctl_menu_l          ; (Select from a port no pad reads: ctlports.asm)
 	JSR claims_maybe
-	JSR draw_tags
+	JSL draw_sprites        ; the player tags, as sprites (no panel squash)
 .out:
 	PLP
 	RTS
@@ -131,49 +132,41 @@ cycle_pad:
 	JSR cycle_slot
 	PLX
 	RTS
+; Y cycles the HIGHLIGHTED character's own status (Ready -> Follow -> Idle ->
+; Ready).  Status is per-seat, so it never touches another character and
+; never changes a player tag (the claim/join is left completely alone).
 cycle_slot:
+	LDA.l !PJOIN            ; Follow / Idle only makes sense with more than one
+	BEQ cycle_none         ; player; with a single controller every character is
+	DEC                    ; just played by P1, so there is no status to set
+	AND.l !PJOIN
+	BEQ cycle_none
 	LDA.l $7E0412
 	CMP #$03
 	BCS cycle_none
-	%tax8()
+	CMP #$00                ; the leader (seat 0) is always active - can't cycle
+	BEQ cycle_none
+	%tax8()                 ; X = seat
 	LDA.l $7E2980,x         ; an empty slot: nobody
 	BMI cycle_none
-	LDA.l !ROLE,x           ; that slot's controller
-	%tax8()
-	TXA
-	CMP.l !ROLE
-	BEQ .done
-	LDA.l !PST,x
+	LDA.l !ROLE,x           ; a character the LEADER's player also owns is always
+	CMP.l !ROLE             ; Idle (one player can't actively drive two) - locked
+	BEQ cycle_none
+	LDA.l !SST,x            ; Ready -> Follow -> Idle -> Ready
 	CMP #$02
-	BEQ .ready
-	LDA.l bitmask,x
-	AND.l !PJOIN
-	BEQ .done               ; not playing
-	LDA.l !PST,x
-	BNE .idle
-	LDA #$01                ; Follow
-	STA.l !PST,x
-	STA.l !CDIRTY
+	BEQ .toready
+	CMP #$01
+	BEQ .toidle
+	LDA #$01                ; -> Follow
+	STA.l !SST,x
 	RTS
-.idle:
-	LDA #$02
-	STA.l !PST,x
-	LDA.l bitmask,x
-	EOR #$FF
-	AND.l !PJOIN
-	STA.l !PJOIN
-	LDA #$01
-	STA.l !CDIRTY
+.toidle:
+	LDA #$02                ; -> Idle
+	STA.l !SST,x
 	RTS
-.ready:
-	LDA #$00
-	STA.l !PST,x
-	LDA.l bitmask,x
-	ORA.l !PJOIN
-	STA.l !PJOIN
-	LDA #$01
-	STA.l !CDIRTY
-.done:
+.toready:
+	LDA #$00                ; -> Ready
+	STA.l !SST,x
 	RTS
 cycle_none:
 	RTS
@@ -181,7 +174,14 @@ cycle_none:
 ; X = pad: claim the character the menu shows ($0412 = its slot); a pad
 ; that had them takes this pad's old character
 claim_pad:
-	LDA.l $7E0412
+	TXA                    ; the LEADER (pad 0) only claims when another player
+	BNE +                  ; exists (to toggle ownership) - otherwise a lone P1
+	LDA.l !PJOIN           ; pressing Select would just re-map everything.  Pads
+	DEC                    ; 1-2 claim freely and JOIN themselves by doing so, so
+	AND.l !PJOIN           ; a 2nd controller claims from P1 on its first press.
+	BNE +
+	RTS
++	LDA.l $7E0412
 	STA.l !XSL
 claim_at:                       ; (X = pad, !XSL = slot)
 	LDA.l bitmask,x         ; Y joins this player on the spot (a first,
@@ -207,6 +207,24 @@ claim_at:                       ; (X = pad, !XSL = slot)
 	CMP.l !RCC
 	BEQ .done
 	STA.l !RCP               ; this pad's old character
+	LDA.l !XSL               ; claiming the LEADER slot is ADDITIVE: I keep the
+	BNE .swap                ; character I already had (it becomes an always-idle
+	PHX                      ; bonus) AND gain the leader.  Knock the old leader
+	LDA.l !ROLE              ; off the leader character so the rebuild hands me
+	CMP #$03                 ; the lead; its OTHER character stays with it (the
+	BCS .ldtake              ; .fill pass keeps it before leftovers go to me).
+	%tax8()
+	LDA #$FF
+	STA.l !PCHAR,x           ; old leader drops the leader character
+.ldtake:
+	PLX
+	LDA.l !RCC
+	STA.l !PCHAR,x           ; I take the leader character
+	PHX
+	JSR claims_update
+	PLX
+	RTS
+.swap:
 	PHX
 	LDX.w #$0000
 -	LDA.l !PCHAR,x
@@ -227,238 +245,6 @@ claim_at:                       ; (X = pad, !XSL = slot)
 .done:
 	RTS
 
-; the menu's left panels: 7E:2EC6 + slot*$180 = the name, +12 = "LV n" (6
-; tiles, 2 bytes each).  A tag replaces it; the tiles are kept and put back.
-draw_tags:
-	LDX.w #$0000
-.slot:
-	TXA
-	STA.l !TSL
-	LDA.l $7E2980,x         ; nobody in that slot
-	BPL +
-	JMP .next
-+	STA.l !TQ               ; is the panel really showing this character
-	ASL                     ; here?  (the equipment / status pages redraw
-	CLC                     ; the left side differently): the first letter
-	ADC.l !TQ               ; of its name (7E:2C23 + character*6)
-	ASL
-	%tax8()
-	LDA.l $7E2C23,x
-	STA.l !PSEAT
-	LDA #$00
-	STA.l !TI
-	JSR tag_mx
-	LDA.l $7E2EC6,x
-	CMP.l !PSEAT
-	BEQ .shown
-	LDA.l !TSL              ; not now: leave it, and forget the kept "LV n"
-	%tax8()                 ; (taken again once the panel is back)
-	LDA #$00
-	STA.l !TAGF,x
-	JMP .next
-.shown:
-	LDA.l !TSL
-	%tax8()
-	LDA.l !ROLE,x
-	PHA
-	JSL lport_l             ; "Pn" = the RetroArch port it reads
-	STA.l !TDIG
-	PLA
-	%tax8()
-	LDA.l bitmask,x
-	AND.l !PJOIN
-	BNE .playing
-	LDA.l !PST,x            ; an Idle player's character
-	CMP #$02
-	BEQ .tag
-	BRA .to_ready
-.playing:
-	LDA.l !PST,x
-	BNE .tag                ; Follow
-	LDA.l !PJOIN            ; more than one playing: the controller number
-	CMP #$01
-	BEQ .to_ready
-	CMP #$02
-	BEQ .to_ready
-	CMP #$04
-	BEQ .to_ready
-	LDA #$04
-	BRA .tag
-.to_ready:
-	JMP .ready
-.tag:                           ; (!TAGF = the tag kind drawn, 0 none)
-	PHA
-	LDA.l !TSL
-	%tax8()
-	LDA.l !TAGF,x
-	BEQ .first
-	CMP 1,s
-	BNE .write              ; another tag: draw it
-	LDA #$00                ; the same tag: still on screen?  (the game may
-	STA.l !TI               ; have redrawn the panel)
-	JSR tag_mx
-	LDA #$AF                ; P
-	CMP.l $7E2EC6+12,x
-	BNE .gone
-	LDA.l !TDIG             ; still the right number?
-	CLC
-	ADC #$D5
-	CMP.l $7E2EC6+14,x
-	BNE .write
-	LDA 1,s                 ; FOL / IDL: still the right word?
-	CMP #$04
-	BEQ .keep
-	CMP #$01
-	BNE +
-	LDA #$A5                ; F
-	BRA ++
-+	LDA #$A8                ; I
-++	CMP.l $7E2EC6+18,x
-	BNE .write
-.keep:
-	PLA
-	JMP .next
-.gone:
-	LDA.l !TSL              ; redrawn: take "LV n" again next time
-	%tax8()
-	LDA #$00
-	STA.l !TAGF,x
-	PLA
-	JMP .next
-.first:                         ; keep "LV n" first (once the menu has drawn it)
-	LDA #$00
-	STA.l !TI
-	JSR tag_mx
-	LDA.l $7E2EC6+12,x
-	CMP #$AB                ; L
-	BEQ +
-	PLA
-	JMP .next
-+	LDA #$00
-	JSR tag_copy            ; 0: buffer -> backup
-.write:
-	LDA.l !TSL
-	%tax8()
-	LDA 1,s
-	STA.l !TAGF,x
-	PLA
-	JSR tag_copy            ; 1 Follow / 2 Idle / 4 "Pn"
-	JMP .next
-.ready:
-	LDA.l !TSL
-	%tax8()
-	LDA.l !TAGF,x
-	BEQ .next
-	LDA #$00
-	STA.l !TAGF,x
-	LDA #$03
-	JSR tag_copy            ; 3: backup -> buffer
-.next:
-	LDA.l !TSL
-	%tax8()
-	INX
-	CPX.w #$0003
-	BEQ +
-	JMP .slot
-+	RTS
-
-; A = 0 keep, 1 FOLLOW, 2 IDLE, 3 restore, 4 "P" + controller (!TDIG) and
-; the kept level; slot in !TSL.  6 tiles.
-tag_copy:
-	STA.l !TST
-	LDA #$00
-	STA.l !TI
-.t:
-	LDA.l !TST
-	BEQ .frombuf
-	CMP #$03
-	BEQ .frombak
-	LDA.l !TI               ; every tag starts "Pn" (the controller)
-	BEQ .pp
-	CMP #$01
-	BEQ .dig
-	LDA.l !TST              ; then: the kept level (Ready) or FOL / IDL
-	CMP #$04
-	BEQ .frombak
-	BRA .str
-.dig:
-	LDA.l !TDIG
-	CLC
-	ADC #$D5                ; '1' + controller
-	BRA .put
-.pp:
-	LDA #$AF                ; P
-	BRA .put
-.str:
-	JSR tag_ix              ; X = tile index
-	LDA.l !TST
-	CMP #$01
-	BNE +
-	LDA.l tag_follow,x
-	BRA .put
-+	LDA.l tag_idle,x
-	BRA .put
-.frombak:
-	JSR tag_bx
-	LDA.l !TAGB,x
-	BRA .put
-.frombuf:
-	JSR tag_mx
-	LDA.l $7E2EC6+12,x
-	PHA
-	JSR tag_bx
-	PLA
-	STA.l !TAGB,x
-	BRA .adv
-.put:
-	PHA
-	JSR tag_mx
-	PLA
-	STA.l $7E2EC6+12,x
-.adv:
-	LDA.l !TI
-	INC
-	STA.l !TI
-	CMP #$06
-	BNE .t
-	RTS
-tag_ix:                         ; X = i - 2 (the FOL / IDL strings)
-	LDA.l !TI
-	DEC
-	DEC
-	%tax8()
-	RTS
-tag_bx:                         ; X = slot*6 + i
-	LDA.l !TSL
-	ASL
-	STA.l !TQ
-	ASL
-	CLC
-	ADC.l !TQ
-	CLC
-	ADC.l !TI
-	%tax8()
-	RTS
-tag_mx:                         ; X = slot*$180 + i*2 (panels are 6 rows apart)
-	REP #$20
-	LDA.l !TSL
-	AND.w #$00FF
-	XBA
-	STA.l !TQ
-	LSR
-	CLC
-	ADC.l !TQ
-	STA.l !TQ
-	LDA.l !TI
-	AND.w #$00FF
-	ASL
-	CLC
-	ADC.l !TQ
-	TAX
-	SEP #$20
-	RTS
-tag_follow: db $A5,$AE,$AB,$FF         ; "FOL" (ends at the level column; was " FOL", the L spilled past the panel border)
-tag_idle:   db $A8,$A3,$AB,$FF         ; "IDL"
 claims_init:
 	SEP #$20
 	LDA.l !RINIT
@@ -469,6 +255,9 @@ claims_init:
 	STA.l !PST
 	STA.l !PST+1
 	STA.l !PST+2
+	STA.l !SST              ; all characters start Ready (per-seat status)
+	STA.l !SST+1
+	STA.l !SST+2
 	LDA #$01
 	STA.l !ROLE+1
 	LDA #$02
@@ -588,6 +377,9 @@ claims_update:
 	SEP #$20
 	REP #$10
 	PHX
+	LDA.l !PJOIN           ; hygiene: keep PJOIN to the 5 real pad bits so a
+	AND #$1F               ; stray/garbage bit can never leak into the logic
+	STA.l !PJOIN
 	LDA #$FF
 	STA.l !RNR
 	STA.l !RNR+1
@@ -679,7 +471,31 @@ claims_update:
 	INX
 	CPX.w #$0003
 	BNE .k
-	LDX.w #$0000            ; ...then the rest: free pads in order
+	LDX.w #$0000            ; ...then the rest.
+	; A leftover seat (no controller claims its character) belongs to the
+	; LEADER's player as an always-idle bonus in MULTIPLAYER; in single
+	; player keep the old free-pad fill (it is inert there).
+	LDA.l !PJOIN
+	DEC
+	AND.l !PJOIN
+	BEQ .ffree
+	LDX.w #$0001            ; multiplayer: hand leftovers to the leader pad
+.flead:
+	LDA.l !RNR,x
+	CMP #$FF
+	BNE .fleadnext
+	LDA.l !RNR             ; the leader's pad
+	CMP #$FF
+	BNE .fleadok
+	LDA #$00               ; (guard: no valid leader -> pad 0)
+.fleadok:
+	STA.l !RNR,x
+.fleadnext:
+	INX
+	CPX.w #$0003
+	BNE .flead
+	BRA .fdone
+.ffree:
 .f:
 	LDA.l !RNR,x
 	CMP #$FF
@@ -701,25 +517,44 @@ claims_update:
 	INX
 	CPX.w #$0003
 	BNE .f
+.fdone:
 	LDA.l !RNR
 	STA.l !ROLE
 	LDA.l !RNR+1
 	STA.l !ROLE+1
 	LDA.l !RNR+2
 	STA.l !ROLE+2
-	; the leader's pad is always playing (and never on Follow / Idle)
+	; the leader seat must be driven by a REAL (joined) controller.  If the
+	; re-map left it on a pad no controller is on, hand it to pad 0 (the
+	; primary) instead of force-joining a pad that doesn't exist - that
+	; invented the phantom P2 / P3.
+	LDA.l !ROLE
+	CMP #$03                ; an INVALID pad ($FF when no controller owns the
+	BCC .ldchk              ; leader character) must never index bitmask - that
+	LDA #$00                ; read garbage, fooled the "is it joined?" test and
+	STA.l !ROLE            ; corrupted PJOIN/PST.  Force the leader onto pad 0.
+.ldchk:
 	LDA.l !ROLE
 	%tax8()
+	LDA.l bitmask,x
+	AND.l !PJOIN
+	BNE .ldplay
 	LDA #$00
+	STA.l !ROLE            ; leader's pad not joined -> pad 0
+	TAX
+.ldplay:
+	LDA #$00               ; the leader's pad is always playing, never Follow/Idle
 	STA.l !PST,x
 	LDA.l bitmask,x
 	ORA.l !PJOIN
 	STA.l !PJOIN
 	; claims follow the seats (empty slots leave a claim alone: that
 	; character comes back to the same player)
-	LDX.w #$0000
-.c:
-	LDA.l $7E2980,x
+	LDA #$00
+	STA.l !RUSE            ; "pad already wrote its claim this pass" mask: the
+	LDX.w #$0000           ; LOWEST seat a pad owns wins, so a 2-seat leader
+.c:                            ; keeps its ACTIVE (seat-0) character and the
+	LDA.l $7E2980,x        ; leader character is never orphaned to nobody.
 	BMI .cn
 	STA.l !RCC
 	LDA.l !ROLE,x
@@ -727,14 +562,34 @@ claims_update:
 	%tax8()
 	LDA.l bitmask,x
 	AND.l !PJOIN
-	BEQ +
+	BEQ .cskip            ; this seat's pad isn't joined
+	LDA.l bitmask,x
+	AND.l !RUSE
+	BNE .cskip            ; pad already claimed a lower seat this pass
+	LDA.l bitmask,x
+	ORA.l !RUSE
+	STA.l !RUSE
 	LDA.l !RCC
 	STA.l !PCHAR,x
-+	PLX
+.cskip:
+	PLX
 .cn:
 	INX
 	CPX.w #$0003
 	BNE .c
+	; a non-leader character the LEADER's player also owns is always Idle
+	; (one player can't actively drive two; the leader is the active one).
+	; Set it so the display and the field agree; cycle_slot locks it.
+	LDX.w #$0001
+.idl:
+	LDA.l !ROLE,x
+	CMP.l !ROLE
+	BNE +
+	LDA #$02
+	STA.l !SST,x
++	INX
+	CPX.w #$0003
+	BNE .idl
 	; !JOINED: seats 1 and 2 whose pad is playing
 	LDA #$00
 	STA.l !RCC

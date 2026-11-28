@@ -214,7 +214,7 @@ owned_ready:
 	LDA.l !READY,x
 	BMI .no
 	LDA.l !T3
-	JSR owner
+	JSR bowner
 	CMP.l !P
 	RTS
 .no:
@@ -404,7 +404,7 @@ player_input:
 	ORA.l !SUBWIN
 	BEQ +
 	LDA.l !F
-	JSR owner
+	JSR bowner
 	CMP.l !P
 	BNE +
 	RTS
@@ -1075,9 +1075,7 @@ ptr_colours:
 	LDA #$00
 	STA.l !N
 -	LDA.l !N
-	JSR owner               ; slot -> seat 0/1/2
-	%tax8()
-	LDA.l !ROLE,x           ; -> its controller: the colour is the person's
+	JSR bowner              ; slot -> its controller (pad) directly
 	%tax8()
 	LDA.l ptr_attr,x
 	PHA
@@ -1229,6 +1227,12 @@ frame_src:
 	STA.l $004373
 	LDA.b #frame_solid>>16
 	STA.l $004374
+	LDA #65                 ; battle BG palette 4, colour 1 -> bright green (HP),
+	STA.l $002121           ; written straight to CGRAM in battle vblank, never the
+	LDA #$C8                ; shared $7E9480 shadow, so it cannot leak into the
+	STA.l $002122           ; field equip menu.  Boxes shown only -> battle only.
+	LDA #$7E
+	STA.l $002122
 	RTL
 .game:
 	LDA #$40                ; the instructions we replaced
@@ -1392,7 +1396,7 @@ draw_box:
 	LDA #!GREY
 	BRA .hand
 +	LDA.l !S
-	JSR owner
+	JSR bowner
 	%tax8()
 	LDA.l !SEL,x
 	CMP.l !S
@@ -1576,7 +1580,7 @@ draw_stats:
 	BRA .pal
 .ok:
 	SEP #$20
-	LDA #$29
+	LDA #$31                ; HP normal colour = BG palette 4 (bright green)
 .pal:
 	STA.l !RP
 	; HP
@@ -1604,7 +1608,7 @@ draw_stats:
 	SEP #$20
 	JSR digits3
 	JSR box_x
-	LDA.l !RP
+	LDA #$29                ; MP digits -> white, distinct from the green HP
 	XBA
 	LDA.l !DIG
 	REP #$20

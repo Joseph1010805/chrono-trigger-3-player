@@ -41,6 +41,7 @@ if !CTPLUS
 	!DB2 = $510000          ; gallery + read-only tables
 	!DB3 = $520000          ; more far code (aff.asm)
 	!DB4 = $530000          ; and more (trail.asm)
+	!DB5 = $540000          ; tag sprites + font (tagsprite.asm): free expansion
 	!FSLBL = $FF3D00        ; the New Game label (must be in bank FF)
 	!ITEMDESC = $ED203C     ; item description pointers (CT+ moved them)
 	!ITEMDESCBANK = $ED0000
@@ -51,6 +52,7 @@ else
 	!DB2 = $DC0000
 	!DB3 = $E1F600          ; more far code (aff.asm): the free end of bank E1
 	!DB4 = $E4D000          ; and more (trail.asm): free zeros in bank E4
+	!DB5 = $E4E000          ; tag sprites + font (tagsprite.asm): free zeros after DB4
 	!FSLBL = $FF2060
 	!ITEMDESC = $CC2EB1
 	!ITEMDESCBANK = $CC0000
@@ -106,6 +108,8 @@ endif
 !FSPREV   = $7F1E41      ; its last pad-1 high byte (Y edge)
 !GIDX     = $7F1E42      ; the gallery's video number
 !GAMEON   = $7F1E43      ; >0 while the field / world map / battle runs
+!SST   = $7F1E44        ; 3 per SEAT/character: 0 Ready, 1 Follow, 2 Idle
+                        ; (status belongs to the character, not the controller)
 !ROLE  = $7F1E4B        ; 3: the pad (0 port 1, 1/2 multitap) driving seat 0/1/2
 !PJOIN = $7F1E4E        ; bit per pad: playing
 !RINIT = $7F1E4F        ; $A5 once the above are set up
@@ -280,22 +284,23 @@ battle_input:
 	SEP #$20
 	LDA #$02
 	STA.l !BTTL             ; tell the shared joypad routine we're in battle
-	REP #$20
-	JSR p1_pad              ; the leader's pad, read directly like P2/P3 (the game's
-	JSR map_pad             ; own copy at $F8 isn't refreshed every frame in battle)
-	LDX #$0000
+	SEP #$20
+	LDA #$00
+	JSR pad_raw             ; controller 0 (port 1) read PER-PAD, not per-slot, so
+	JSR map_pad             ; one controller is never routed to two panels; its own
+	LDX #$0000              ; cursor (SEL) picks which of its characters it drives
 	JSR do_player
 	JSR rec_x               ; X held (the description button)
 	SEP #$20
 	LDA #$01
-	JSR seat_raw            ; player 2's controller
+	JSR pad_raw             ; controller 1 (multitap A)
 	JSR map_pad
 	LDX #$0002
 	JSR do_player
 	JSR rec_x               ; X held (the description button)
 	SEP #$20
 	LDA #$02
-	JSR seat_raw            ; player 3's controller
+	JSR pad_raw             ; controller 2 (multitap B)
 	JSR map_pad
 	LDX #$0004
 	JSR do_player
@@ -308,7 +313,7 @@ battle_input:
 	LDA.l !MENUSLOT
 	BPL +
 	LDA #$00
-+	JSR owner
++	JSR bowner
 	REP #$20
 	AND #$00FF
 	ASL
@@ -387,6 +392,17 @@ owner:
 	RTS
 .p0:
 	LDA #$00
+	RTS
+
+; A = slot -> A = the PHYSICAL PAD that drives it (!ROLE[slot]).  Battle uses
+; the real field ownership (not the join-order guess `owner` makes), so one
+; controller is never routed to two panels, and an "idle" slot - whose ROLE is
+; the leader's pad - is driven by the leader's player.  X preserved.
+bowner:
+	PHX
+	%tax8()
+	LDA.l !ROLE,x
+	PLX
 	RTS
 
 ; A = slot -> A = next ready slot after it (cyclic), or itself if none
@@ -891,4 +907,7 @@ incsrc "field.asm"
 incsrc "ow.asm"
 incsrc "script.asm"
 incsrc "far.asm"
+org !DB5
+incsrc "tagsprite.asm"
+warnpc !DB5+$800
 endif
