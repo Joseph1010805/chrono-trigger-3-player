@@ -72,6 +72,7 @@ menu_init:
 	SEP #$20
 	LDA #$01
 	STA.l !MENUON
+	STA.l !CDIRTY           ; repaint seat status on open (heal any stale !SST)
 	LDA #$00
 	STA.l $7F1EE8           ; FONTLD: sprite font not loaded this menu yet
 	STA.l !TAGF
@@ -152,21 +153,28 @@ cycle_slot:
 	LDA.l !ROLE,x           ; a character the LEADER's player also owns is always
 	CMP.l !ROLE             ; Idle (one player can't actively drive two) - locked
 	BEQ cycle_none
-	LDA.l !SST,x            ; Ready -> Follow -> Idle -> Ready
+	LDA.l !ROLE,x           ; Follow / Idle belong to the PLAYER (!PST), not the
+	CMP #$03                ; seat - so the status rides with the character when
+	BCS cycle_none          ; the Exchange moves them (defensive: pads 0-2 only)
+	%tax8()                 ; X = owner pad
+	LDA.l !PST,x            ; Ready -> Follow -> Idle -> Ready
 	CMP #$02
 	BEQ .toready
 	CMP #$01
 	BEQ .toidle
 	LDA #$01                ; -> Follow
-	STA.l !SST,x
-	RTS
+	STA.l !PST,x
+	BRA .dirty
 .toidle:
 	LDA #$02                ; -> Idle
-	STA.l !SST,x
-	RTS
+	STA.l !PST,x
+	BRA .dirty
 .toready:
 	LDA #$00                ; -> Ready
-	STA.l !SST,x
+	STA.l !PST,x
+.dirty:
+	LDA #$01                ; !SST is derived from !PST + ownership on rebuild
+	STA.l !CDIRTY
 	RTS
 cycle_none:
 	RTS
@@ -577,17 +585,39 @@ claims_update:
 	INX
 	CPX.w #$0003
 	BNE .c
-	; a non-leader character the LEADER's player also owns is always Idle
-	; (one player can't actively drive two; the leader is the active one).
-	; Set it so the display and the field agree; cycle_slot locks it.
+	; Derive every seat's effective status (!SST) FRESH from the per-player
+	; chosen status (!PST) + ownership, every rebuild.  !SST used to be only
+	; ever SET (never cleared), so the X-menu Exchange - which shuffles
+	; characters between seats without touching !SST - left stale Follow / Idle
+	; on the wrong characters, and eventually stranded the leader seat as "Idle"
+	; and un-cyclable.  Now:  leader seat -> always active;  a non-leader the
+	; leader's player also owns -> forced-idle bonus;  otherwise -> that
+	; player's own chosen status, which rides with them across a reorder.
+	LDA #$00
+	STA.l !SST              ; the leader is never Follow / Idle
 	LDX.w #$0001
 .idl:
-	LDA.l !ROLE,x
-	CMP.l !ROLE
-	BNE +
-	LDA #$02
+	LDA.l !ROLE,x           ; owner pad of this seat
+	CMP.l !ROLE             ; same pad as the leader?
+	BNE .idlchosen
+	LDA #$02                ; leader-owned bonus -> Idle
 	STA.l !SST,x
-+	INX
+	BRA .idln
+.idlchosen:
+	LDA.l !ROLE,x           ; the owning pad's chosen status
+	CMP #$03
+	BCS .idlrdy             ; (defensive: only pads 0-2 have a !PST)
+	PHX
+	%tax8()
+	LDA.l !PST,x
+	PLX
+	STA.l !SST,x
+	BRA .idln
+.idlrdy:
+	LDA #$00
+	STA.l !SST,x
+.idln:
+	INX
 	CPX.w #$0003
 	BNE .idl
 	; !JOINED: seats 1 and 2 whose pad is playing

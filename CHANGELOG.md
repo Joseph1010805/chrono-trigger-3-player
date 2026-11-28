@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1
+
+- **Fixed: rearranging the party with the X-menu's Exchange could strand a
+  character as "Idle" and leave them unchangeable** (and could pin the wrong
+  status on the wrong character). Each character's Ready / Follow / Idle now
+  stays with the player and is rebuilt from who controls whom, so it can't
+  drift no matter how you reorder the party. A save already stuck this way
+  heals itself the next time you open the X menu.
+
 ## 1.2.0
 
 Battle control and multiplayer clean-up.
