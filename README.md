@@ -8,9 +8,10 @@ puts the anime cutscenes from the PlayStation release back into the SNES game.
 Works with the original **Chrono Trigger (USA)** and with **Chrono Trigger Plus**.
 
 <p align="center">
-  <img src="docs/battle.png" width="32%" alt="Two players choosing commands at the same time">
-  <img src="docs/pause-picker.png" width="32%" alt="Swapping controllers from the pause screen">
-  <img src="docs/x-menu.png" width="32%" alt="The menu showing which controller plays each character">
+  <img src="docs/battle.png" width="24%" alt="Three players choosing battle commands at once, each with their own HP (green) and MP (white)">
+  <img src="docs/pause-picker.png" width="24%" alt="The pause panel showing which controller plays each character (P1, P2, P3)">
+  <img src="docs/x-menu.png" width="24%" alt="Each character's menu tagged with the controller that plays them">
+  <img src="docs/explore.png" width="24%" alt="Players walking around the field independently">
 </p>
 
 **Contents:** [Downloads](#downloads) · [Installing](#installing) ·
